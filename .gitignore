@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars*
+.env*
+*.log
+
+# Freecode workspace internals
+.freecode/
+.freecode-source-ready

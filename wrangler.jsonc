@@ -1,0 +1,20 @@
+{
+  // Matches the existing `personalos` Worker in the Cloudflare account, so `npm run deploy`
+  // replaces that placeholder script. Change back to "personal-os" to deploy alongside it.
+  "name": "personalos",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-01-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/auth/*", "/api/*"]
+  },
+  // Bill uses UnoRouter (OpenAI-compatible). Built-in defaults: base URL
+  // https://api.unorouter.com/v1 and model "free-auto" (picks a free model with room).
+  // To use another model or router, set these plain Variables (or uncomment here for local dev):
+  // "vars": { "AI_BASE_URL": "https://api.unorouter.com/v1", "AI_MODEL": "free-auto" },
+  "secrets": {
+    "required": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "SESSION_SECRET", "AI_API_KEY"]
+  }
+}
