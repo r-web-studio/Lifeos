@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#12232b">
+  <meta name="description" content="Filed is a voice-first planner. Say what you want to do and it lands in Habits, Tasks or Notes with the target, date and rhythm you said.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Filed">
+  <title>Filed — say it, it gets filed</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- Voice deck -->
+    <aside class="deck" id="deck" aria-label="Voice capture">
+      <header class="brand">
+        <span class="brand-mark" aria-hidden="true">Filed<span class="brand-dot">.</span></span>
+        <button class="deck-close" id="deckClose" type="button" aria-label="Close voice capture">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+
+      <p class="deck-lede">Say what you want to do. It lands in Habits, Tasks or Notes — with the target, date and rhythm you said.</p>
+
+      <div class="mic-stage">
+        <span class="orb-halo" aria-hidden="true"></span>
+        <button id="micBtn" class="orb" type="button" aria-pressed="false" aria-label="Start listening">
+          <svg class="orb-icon orb-icon-mic" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="8.6" y="2.6" width="6.8" height="11.2" rx="3.4" fill="currentColor"/>
+            <path d="M5.6 11.2a1 1 0 0 1 2 0 4.4 4.4 0 0 0 8.8 0 1 1 0 0 1 2 0 6.4 6.4 0 0 1-5.4 6.32V19.6h2.2a1 1 0 0 1 0 2H8.8a1 1 0 0 1 0-2H11v-2.08a6.4 6.4 0 0 1-5.4-6.32Z" fill="currentColor"/>
+          </svg>
+          <svg class="orb-icon orb-icon-stop" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="6.5" y="6.5" width="11" height="11" rx="2.4" fill="currentColor"/>
+          </svg>
+        </button>
+      </div>
+
+      <canvas id="wave" class="wave" width="720" height="72" aria-hidden="true"></canvas>
+
+      <p id="micStatus" class="mic-status" role="status" aria-live="polite" data-tone="idle">Tap the mic and speak, or type below.</p>
+
+      <div id="transcriptBox" class="transcript" hidden>
+        <span class="transcript-label">Heard</span>
+        <p id="transcript" class="transcript-text"></p>
+      </div>
+
+      <!-- Draft ticket (shown in Review mode or when editing a parse) -->
+      <section id="draftBox" class="draft" hidden aria-label="Check where this goes">
+        <header class="draft-head">
+          <span class="draft-eyebrow">Where it goes</span>
+          <div class="kind-switch" role="group" aria-label="File as">
+            <button type="button" class="kind-btn kind-btn-habit" data-kind="habit" aria-pressed="false">Habit</button>
+            <button type="button" class="kind-btn kind-btn-task" data-kind="task" aria-pressed="false">Task</button>
+            <button type="button" class="kind-btn kind-btn-note" data-kind="note" aria-pressed="false">Note</button>
+          </div>
+        </header>
+
+        <label class="sr-only" for="draftTitle">Title</label>
+        <input id="draftTitle" class="draft-title" type="text" autocomplete="off" maxlength="200">
+
+        <p id="draftSummary" class="draft-summary"></p>
+
+        <details class="draft-details" id="draftDetails">
+          <summary>Adjust the details</summary>
+          <div class="draft-fields">
+            <div class="field" id="fieldAmount">
+              <label for="draftAmount">Target</label>
+              <div class="field-pair">
+                <input id="draftAmount" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 20">
+                <input id="draftUnit" type="text" maxlength="24" placeholder="pages" aria-label="Unit">
+              </div>
+            </div>
+            <div class="field" id="fieldCadence">
+              <label for="draftCadence">Repeats</label>
+              <select id="draftCadence">
+                <option value="daily">Every day</option>
+                <option value="weekly">Every week</option>
+                <option value="monthly">Every month</option>
+              </select>
+            </div>
+            <div class="field field-wide" id="fieldWeekdays">
+              <span class="field-label">On these days</span>
+              <div class="weekday-chips" id="draftWeekdays" role="group" aria-label="Weekdays"></div>
+            </div>
+            <div class="field" id="fieldDate">
+              <label for="draftDate">Due date</label>
+              <input id="draftDate" type="date">
+            </div>
+            <div class="field" id="fieldTime">
+              <label for="draftTime">Time</label>
+              <input id="draftTime" type="time">
+            </div>
+          </div>
+        </details>
+
+        <div class="draft-actions">
+          <button type="button" id="fileDraftBtn" class="btn btn-primary">File it</button>
+          <button type="button" id="discardDraftBtn" class="btn btn-ghost">Discard</button>
+        </div>
+      </section>
+
+      <form id="typeForm" class="type-form" autocomplete="off">
+        <label class="sr-only" for="typeInput">Type a plan instead</label>
+        <input id="typeInput" class="type-input" type="text" placeholder="Or type it: read 20 pages every day" maxlength="300" enterkeyhint="done">
+        <button type="submit" class="btn btn-ink">File it</button>
+      </form>
+
+      <div class="examples" aria-label="Examples">
+        <span class="examples-label">Try saying</span>
+        <div class="examples-list" id="examplesList">
+          <button type="button" class="example-chip" data-text="I want to read 20 pages of book everyday">read 20 pages of book everyday</button>
+          <button type="button" class="example-chip" data-text="go to the gym every monday and thursday">gym every monday and thursday</button>
+          <button type="button" class="example-chip" data-text="call mom tomorrow at 6pm">call mom tomorrow at 6pm</button>
+          <button type="button" class="example-chip" data-text="note: gift ideas for Sam">note: gift ideas for Sam</button>
+        </div>
+      </div>
+
+      <label class="review-toggle">
+        <input type="checkbox" id="reviewToggle">
+        <span class="switch" aria-hidden="true"></span>
+        <span class="review-text">Review before filing<small>Off: it goes straight to its tray, with an Undo.</small></span>
+      </label>
+
+      <p class="deck-foot" id="micSupport">Speech is recognized by your browser. Nothing is stored outside this app.</p>
+    </aside>
+
+    <!-- The desk -->
+    <main class="desk" id="desk">
+      <header class="desk-head">
+        <div class="desk-heading">
+          <h1 id="deskTitle" class="desk-title">Today</h1>
+          <p id="deskSummary" class="desk-summary">Loading your desk…</p>
+        </div>
+        <div class="desk-tools">
+          <span id="syncChip" class="sync-chip" data-state="syncing" role="status">
+            <span class="sync-dot" aria-hidden="true"></span><span id="syncText">Syncing…</span>
+          </span>
+          <button id="installBtn" class="btn btn-small btn-ghost" type="button" hidden>Install app</button>
+        </div>
+      </header>
+
+      <section class="today" id="todaySection" aria-labelledby="todayHeading">
+        <div class="section-head">
+          <h2 id="todayHeading">On your plate today</h2>
+          <span id="todayCount" class="section-count"></span>
+        </div>
+        <ul id="todayList" class="today-list"></ul>
+        <p id="todayEmpty" class="empty" hidden>Nothing due today. Say something like “walk 8,000 steps every day” and it will show up here.</p>
+      </section>
+
+      <div class="trays">
+        <section class="tray tray-habit" id="habitsTray" aria-labelledby="habitsHeading">
+          <div class="tray-head">
+            <h2 id="habitsHeading"><span class="tray-glyph" aria-hidden="true"></span>Habits</h2>
+            <span id="habitsCount" class="tray-count">0</span>
+          </div>
+          <ul id="habitsList" class="tray-list"></ul>
+          <p id="habitsEmpty" class="empty" hidden>No habits yet. Say “meditate 10 minutes every morning”.</p>
+        </section>
+
+        <section class="tray tray-task" id="tasksTray" aria-labelledby="tasksHeading">
+          <div class="tray-head">
+            <h2 id="tasksHeading"><span class="tray-glyph" aria-hidden="true"></span>Tasks</h2>
+            <span id="tasksCount" class="tray-count">0</span>
+          </div>
+          <ul id="tasksList" class="tray-list"></ul>
+          <p id="tasksEmpty" class="empty" hidden>No tasks yet. Say “call mom tomorrow at 6pm”.</p>
+        </section>
+
+        <section class="tray tray-note" id="notesTray" aria-labelledby="notesHeading">
+          <div class="tray-head">
+            <h2 id="notesHeading"><span class="tray-glyph" aria-hidden="true"></span>Notes</h2>
+            <span id="notesCount" class="tray-count">0</span>
+          </div>
+          <ul id="notesList" class="tray-list"></ul>
+          <p id="notesEmpty" class="empty" hidden>No notes yet. Say “note: gift ideas for Sam”.</p>
+        </section>
+      </div>
+
+      <footer class="desk-foot">
+        <p>Everything here lives in your own private space. Tap <kbd>Space</kbd> on a desktop to talk.</p>
+      </footer>
+    </main>
+  </div>
+
+  <button id="fabMic" class="fab" type="button" aria-label="Open voice capture">
+    <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+      <rect x="8.6" y="2.6" width="6.8" height="11.2" rx="3.4" fill="currentColor"/>
+      <path d="M5.6 11.2a1 1 0 0 1 2 0 4.4 4.4 0 0 0 8.8 0 1 1 0 0 1 2 0 6.4 6.4 0 0 1-5.4 6.32V19.6h2.2a1 1 0 0 1 0 2H8.8a1 1 0 0 1 0-2H11v-2.08a6.4 6.4 0 0 1-5.4-6.32Z" fill="currentColor"/>
+    </svg>
+  </button>
+
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+
+  <noscript>
+    <p class="noscript">Filed needs JavaScript to file your voice notes. Please enable it and reload.</p>
+  </noscript>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

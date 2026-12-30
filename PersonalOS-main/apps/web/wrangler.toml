@@ -1,0 +1,12 @@
+name = "personal-os-web"
+compatibility_date = "2026-12-08"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[env.production]
+name = "personal-os-web"
+
+[vars]
+NEXT_PUBLIC_APP_URL = "https://personal-os.pages.dev"
