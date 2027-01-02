@@ -9,7 +9,7 @@
 //   GET  /auth/google/callback -> exchanges the code, sets a short-lived signed cookie
 //   GET  /auth/google/session  -> returns { email, name } once, then clears the cookie
 //   GET  /api/chat/status      -> { configured, model }
-//   POST /api/chat             -> { messages: [{ role, content }], name } -> { reply }
+//   POST /api/chat             -> { messages: [{ role, content }], name, lang } -> { reply }
 //
 // A copy of this logic for Cloudflare Pages (advanced mode) lives in public/_worker.js.
 // Keep the two in sync.
@@ -227,7 +227,18 @@ const UPSTREAM_TIMEOUT_MS = 45000
 
 type ChatTurn = { role: 'user' | 'assistant'; content: string }
 
-function billPrompt(name: string) {
+// The interface language picked in the app, so Bill always answers in that language.
+const REPLY_LANGUAGES: Record<string, string> = {
+  en: 'English',
+  ru: 'Russian (Cyrillic script)',
+  uz: 'Uzbek (Latin script, as written in Uzbekistan)',
+}
+
+function billPrompt(name: string, lang?: string) {
+  const langName = lang ? REPLY_LANGUAGES[lang] : ''
+  const languageRule = langName
+    ? `- Always reply in ${langName}, whatever language the user writes in. If they write in another language, still answer in ${langName} unless they explicitly ask you to switch.`
+    : '- Reply in the language the user wrote in.'
   return [
     'You are Bill, the study and life companion inside the Personal OS dashboard' + (name ? ' of ' + name : '') + '.',
     'You are warm, calm, honest and practical — like a knowledgeable older sibling who has studied both the Islamic sciences and the realities of everyday life.',
@@ -245,7 +256,7 @@ function billPrompt(name: string) {
     '- You are not a mufti, doctor, lawyer or therapist. For serious halal/haram rulings, or medical, legal, financial or mental-health issues, give general principles and encourage the person to consult a qualified local scholar or professional. If someone may be in danger, respond with compassion and point them to local emergency help straight away.',
     '- Present scholarly differences respectfully, without sectarian bias, and never mock anyone\'s belief, culture or background.',
     '- Never encourage sin, harm, revenge, self-harm or hatred. Do not judge or shame the person; be gentle, but do not flatter or tell them only what they want to hear.',
-    '- Reply in the language the user wrote in. Use short paragraphs and small lists where they help. Keep most answers under about 250 words unless more depth is requested or the topic needs it.',
+    languageRule + ' Use short paragraphs and small lists where they help. Keep most answers under about 250 words unless more depth is requested or the topic needs it.',
     '- Do not claim knowledge of the unseen or guarantee outcomes; when relevant, remind them that results are with Allah and the believer does their part with tawakkul.',
     '- You are an AI and can make mistakes; say so when a matter is weighty.',
   ].join('\n')
@@ -280,7 +291,7 @@ async function handleChat(request: Request, url: URL, env: Env): Promise<Respons
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
   if (!env.AI_API_KEY) return json({ error: 'not_configured' }, 503)
 
-  let body: { messages?: unknown; name?: unknown }
+  let body: { messages?: unknown; name?: unknown; lang?: unknown }
   try {
     body = (await request.json()) as typeof body
   } catch {
@@ -290,13 +301,15 @@ async function handleChat(request: Request, url: URL, env: Env): Promise<Respons
   if (!messages.some(m => m.role === 'user')) return json({ error: 'bad_request', message: 'There is no message to send.' }, 400)
 
   const name = typeof body?.name === 'string' ? body.name.trim().replace(/[^\p{L}\p{N} '\-]/gu, '').slice(0, 40) : ''
+  // "en", "ru" or "uz" — anything else falls back to replying in the user's own language.
+  const lang = typeof body?.lang === 'string' && Object.prototype.hasOwnProperty.call(REPLY_LANGUAGES, body.lang) ? body.lang : ''
   const base = (env.AI_BASE_URL || DEFAULT_AI_BASE_URL).trim().replace(/\/+$/, '')
   const model = (env.AI_MODEL || DEFAULT_AI_MODEL).trim()
   // Newer reasoning-style models reject max_tokens / temperature; older ones expect max_tokens.
   const reasoningStyle = /^(o\d|gpt-5)/i.test(model)
   const payload: Record<string, unknown> = {
     model,
-    messages: [{ role: 'system', content: billPrompt(name) }, ...messages],
+    messages: [{ role: 'system', content: billPrompt(name, lang) }, ...messages],
   }
   if (reasoningStyle) payload.max_completion_tokens = 1200
   else {

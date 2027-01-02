@@ -187,7 +187,18 @@ async function handleAuth(request, url, env) {
   return json({ error: 'not_found' }, 404)
 }
 
-function billPrompt(name) {
+// The interface language picked in the app, so Bill always answers in that language.
+const REPLY_LANGUAGES = {
+  en: 'English',
+  ru: 'Russian (Cyrillic script)',
+  uz: 'Uzbek (Latin script, as written in Uzbekistan)',
+}
+
+function billPrompt(name, lang) {
+  const langName = lang ? REPLY_LANGUAGES[lang] : ''
+  const languageRule = langName
+    ? `- Always reply in ${langName}, whatever language the user writes in. If they write in another language, still answer in ${langName} unless they explicitly ask you to switch.`
+    : '- Reply in the language the user wrote in.'
   return [
     'You are Bill, the study and life companion inside the Personal OS dashboard' + (name ? ' of ' + name : '') + '.',
     'You are warm, calm, honest and practical — like a knowledgeable older sibling who has studied both the Islamic sciences and the realities of everyday life.',
@@ -205,7 +216,7 @@ function billPrompt(name) {
     '- You are not a mufti, doctor, lawyer or therapist. For serious halal/haram rulings, or medical, legal, financial or mental-health issues, give general principles and encourage the person to consult a qualified local scholar or professional. If someone may be in danger, respond with compassion and point them to local emergency help straight away.',
     "- Present scholarly differences respectfully, without sectarian bias, and never mock anyone's belief, culture or background.",
     '- Never encourage sin, harm, revenge, self-harm or hatred. Do not judge or shame the person; be gentle, but do not flatter or tell them only what they want to hear.',
-    '- Reply in the language the user wrote in. Use short paragraphs and small lists where they help. Keep most answers under about 250 words unless more depth is requested or the topic needs it.',
+    languageRule + ' Use short paragraphs and small lists where they help. Keep most answers under about 250 words unless more depth is requested or the topic needs it.',
     '- Do not claim knowledge of the unseen or guarantee outcomes; when relevant, remind them that results are with Allah and the believer does their part with tawakkul.',
     '- You are an AI and can make mistakes; say so when a matter is weighty.',
   ].join('\n')
@@ -249,10 +260,12 @@ async function handleChat(request, url, env) {
   if (!messages.some(m => m.role === 'user')) return json({ error: 'bad_request', message: 'There is no message to send.' }, 400)
 
   const name = body && typeof body.name === 'string' ? body.name.trim().replace(/[^\p{L}\p{N} '\-]/gu, '').slice(0, 40) : ''
+  // "en", "ru" or "uz" — anything else falls back to replying in the user's own language.
+  const lang = body && typeof body.lang === 'string' && Object.prototype.hasOwnProperty.call(REPLY_LANGUAGES, body.lang) ? body.lang : ''
   const base = String(env.AI_BASE_URL || DEFAULT_AI_BASE_URL).trim().replace(/\/+$/, '')
   const model = String(env.AI_MODEL || DEFAULT_AI_MODEL).trim()
   const reasoningStyle = /^(o\d|gpt-5)/i.test(model)
-  const payload = { model, messages: [{ role: 'system', content: billPrompt(name) }, ...messages] }
+  const payload = { model, messages: [{ role: 'system', content: billPrompt(name, lang) }, ...messages] }
   if (reasoningStyle) payload.max_completion_tokens = 1200
   else {
     payload.max_tokens = 900

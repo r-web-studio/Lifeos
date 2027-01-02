@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { brand } from './data'
 import { signIn, signUp, type SessionUser } from './auth'
+import { LANGS, type TextKey } from './i18n'
+import { useI18n } from './i18n-react'
 
 const GoogleMark = () => <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
   <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.5 6.1 29.5 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.3-.4-3.5z" />
@@ -13,12 +15,24 @@ type Mode = 'signup' | 'signin'
 type GoogleState = 'checking' | 'ready' | 'off'
 type Notice = 'none' | 'unavailable' | 'error'
 
+/** Language buttons shared by the sign-in page and the settings drawer. */
+export function LangSwitch({ className = 'lang-switch' }: { className?: string }) {
+  const { lang, setLang, t } = useI18n()
+  return <div className={className} role="group" aria-label={t('drawer.language')}>
+    {LANGS.map(l => <button key={l.id} type="button" lang={l.id} aria-pressed={lang === l.id} onClick={() => setLang(l.id)}>
+      {l.short}
+    </button>)}
+  </div>
+}
+
 export default function Auth({ onAuthed, resolving }: { onAuthed: (user: SessionUser) => void; resolving: boolean }) {
+  const { t } = useI18n()
   const [mode, setMode] = useState<Mode>('signup')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+  // Errors are stored as i18n keys so switching language re-translates the message.
+  const [error, setError] = useState<TextKey | ''>('')
   const [busy, setBusy] = useState(false)
   const [google, setGoogle] = useState<GoogleState>('checking')
   const [notice, setNotice] = useState<Notice>('none')
@@ -51,7 +65,8 @@ export default function Auth({ onAuthed, resolving }: { onAuthed: (user: Session
       const user = mode === 'signup' ? await signUp(name, email, password) : await signIn(email, password)
       onAuthed(user)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.')
+      const key = err instanceof Error && err.message.startsWith('auth.err.') ? err.message as TextKey : 'auth.err.generic'
+      setError(key)
       setBusy(false)
     }
   }
@@ -62,74 +77,75 @@ export default function Auth({ onAuthed, resolving }: { onAuthed: (user: Session
   }
 
   const googleNote = notice === 'error'
-    ? 'Google sign-in could not be completed. Please try again, or use an account below.'
+    ? t('auth.googleError')
     : notice === 'unavailable' || google === 'off'
-      ? 'Google sign-in turns on once the site is published and Google keys are added. You can create a local account right now.'
+      ? t('auth.googleOff')
       : google === 'checking'
-        ? 'Checking Google sign-in…'
-        : 'You will choose a Google account and come straight back here.'
+        ? t('auth.googleChecking')
+        : t('auth.googleReady')
 
   if (resolving) {
-    return <main className="auth-loading"><span className="spinner" aria-hidden="true" />Finishing Google sign-in…</main>
+    return <main className="auth-loading"><span className="spinner" aria-hidden="true" />{t('auth.resolving')}</main>
   }
 
   return <main className="auth">
     <section className="auth-intro">
       <div className="brand"><i aria-hidden="true" /><strong>{brand}</strong></div>
+      <LangSwitch className="lang-switch auth-lang" />
       <p className="auth-salam" lang="ar" dir="rtl">أهلاً وسهلاً</p>
-      <h1>Your day, in one quiet place.</h1>
-      <p className="auth-lede">Habits, tasks, notes, prayer times and your own music. Everything is kept on this device, and after your first visit it all keeps working offline.</p>
+      <h1>{t('auth.headline')}</h1>
+      <p className="auth-lede">{t('auth.lede')}</p>
       <ul className="auth-points">
-        <li>Habits, tasks and notes with streaks that survive a reload</li>
-        <li>Prayer times for all 14 regions of Uzbekistan, calculated on your device</li>
-        <li>Your own playlist saved in the browser and playable offline</li>
-        <li>Colour palettes and Islamic geometric themes</li>
+        <li>{t('auth.point1')}</li>
+        <li>{t('auth.point2')}</li>
+        <li>{t('auth.point3')}</li>
+        <li>{t('auth.point4')}</li>
+        <li>{t('auth.point5')}</li>
+        <li>{t('auth.point6')}</li>
       </ul>
     </section>
 
-    <section className="auth-card" aria-label={mode === 'signup' ? 'Create an account' : 'Sign in'}>
-      <div className="auth-tabs" role="group" aria-label="Account">
-        <button type="button" aria-pressed={mode === 'signup'} onClick={() => switchMode('signup')}>Create account</button>
-        <button type="button" aria-pressed={mode === 'signin'} onClick={() => switchMode('signin')}>Sign in</button>
+    <section className="auth-card" aria-label={mode === 'signup' ? t('auth.tabSignup') : t('auth.tabSignin')}>
+      <div className="auth-tabs" role="group" aria-label={t('auth.tabsLabel')}>
+        <button type="button" aria-pressed={mode === 'signup'} onClick={() => switchMode('signup')}>{t('auth.tabSignup')}</button>
+        <button type="button" aria-pressed={mode === 'signin'} onClick={() => switchMode('signin')}>{t('auth.tabSignin')}</button>
       </div>
 
-      <h2>{mode === 'signup' ? 'Make this space yours' : 'Welcome back'}</h2>
-      <p className="auth-sub">{mode === 'signup'
-        ? 'A name, an email and a password — that is all it takes.'
-        : 'Sign in to pick up where you left off.'}</p>
+      <h2>{mode === 'signup' ? t('auth.signupTitle') : t('auth.signinTitle')}</h2>
+      <p className="auth-sub">{mode === 'signup' ? t('auth.signupSub') : t('auth.signinSub')}</p>
 
-      {error && <p className="form-msg error" role="alert">{error}</p>}
+      {error && <p className="form-msg error" role="alert">{t(error)}</p>}
 
       <form className="auth-form" onSubmit={submit} noValidate>
         {mode === 'signup' && <label>
-          <span>Your name</span>
-          <input autoComplete="name" placeholder="e.g. Rustam" value={name}
+          <span>{t('auth.name')}</span>
+          <input autoComplete="name" placeholder={t('auth.namePh')} value={name}
             onChange={e => setName(e.target.value)} required />
         </label>}
         <label>
-          <span>Email</span>
+          <span>{t('auth.email')}</span>
           <input type="email" autoComplete="email" placeholder="you@example.com" value={email}
             onChange={e => setEmail(e.target.value)} required />
         </label>
         <label>
-          <span>Password</span>
+          <span>{t('auth.password')}</span>
           <input type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-            placeholder={mode === 'signup' ? 'At least 6 characters' : 'Your password'} value={password}
+            placeholder={mode === 'signup' ? t('auth.passwordPhSignup') : t('auth.passwordPhSignin')} value={password}
             onChange={e => setPassword(e.target.value)} required />
         </label>
         <button type="submit" className="btn auth-submit" disabled={busy}>
-          {busy ? 'One moment…' : mode === 'signup' ? 'Create account' : 'Sign in'}
+          {busy ? t('auth.busy') : mode === 'signup' ? t('auth.tabSignup') : t('auth.tabSignin')}
         </button>
       </form>
 
-      <div className="auth-or"><span>or</span></div>
+      <div className="auth-or"><span>{t('auth.or')}</span></div>
 
       <button type="button" className="google-btn" onClick={startGoogle}
         disabled={google !== 'ready'} aria-describedby="google-note">
-        <GoogleMark /> Continue with Google
+        <GoogleMark /> {t('auth.google')}
       </button>
       <p className="auth-fine" id="google-note">{googleNote}</p>
-      <p className="auth-fine">Accounts and data are stored in this browser only, so use the same browser and device to come back to them. Passwords are salted and hashed before saving.</p>
+      <p className="auth-fine">{t('auth.fine')}</p>
     </section>
   </main>
 }

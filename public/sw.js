@@ -2,7 +2,7 @@
 // On install it saves the page, its hashed JS/CSS bundle, the fonts and the icons.
 // Pages load from the network when possible and fall back to the cached shell.
 // Other same-origin files are served cache-first, then saved on first use.
-const CACHE = 'personal-os-v4'
+const CACHE = 'personal-os-v5'
 const STATIC_FILES = [
   '/manifest.webmanifest',
   '/fonts.css',

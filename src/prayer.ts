@@ -1,6 +1,8 @@
 // Prayer times for Uzbekistan, calculated on the device from the sun's position.
 // No network is needed. Uzbekistan uses UTC+5 all year and has no daylight saving.
 
+import { localeFor, translate, type Lang } from './i18n.ts'
+
 export type Region = { id: string; name: string; city: string; lat: number; lng: number }
 
 export const REGIONS: Region[] = [
@@ -138,13 +140,13 @@ export function formatClock(minutes: number) {
   return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
 }
 
-export function durationText(minutes: number) {
+export function durationText(minutes: number, lang: Lang = 'en') {
   const total = Math.max(0, Math.round(minutes))
   const h = Math.floor(total / 60)
   const m = total % 60
-  if (h && m) return h + 'h ' + m + 'm'
-  if (h) return h + 'h'
-  return m + 'm'
+  if (h && m) return translate(lang, 'dur.hm', { h, m })
+  if (h) return translate(lang, 'dur.h', { h })
+  return translate(lang, 'dur.m', { m })
 }
 
 /** The next obligatory prayer after `nowMinutes`, wrapping to tomorrow's Fajr. */
@@ -157,20 +159,20 @@ export function nextPrayer(times: PrayerTimes, nowMinutes: number): { key: Praye
 }
 
 /** Hijri date from the browser's built-in Umm al-Qura calendar (works offline). */
-export function hijriDate(now = new Date()) {
+export function hijriDate(now = new Date(), lang: Lang = 'en') {
   try {
-    const text = new Intl.DateTimeFormat('en-GB-u-ca-islamic-umalqura', {
+    const text = new Intl.DateTimeFormat(localeFor(lang) + '-u-ca-islamic-umalqura', {
       day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Tashkent',
     }).format(now)
-    return text.replace(/\s*AH$/, ' AH')
+    return lang === 'en' ? text.replace(/\s*AH$/, ' AH') : text
   } catch {
     return ''
   }
 }
 
-export function uzLongDate(now = new Date()) {
+export function uzLongDate(now = new Date(), lang: Lang = 'en') {
   try {
-    return new Intl.DateTimeFormat('en-GB', {
+    return new Intl.DateTimeFormat(localeFor(lang), {
       weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Tashkent',
     }).format(now)
   } catch {

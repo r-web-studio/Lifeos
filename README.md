@@ -4,21 +4,22 @@ A local-first personal dashboard: habits, tasks and notes, a dictafone that sche
 
 ## What's inside
 
+- **Languages** — the whole app is available in **English, Russian and Uzbek**: switch with the EN / RU / UZ buttons on the sign-in page or in Settings. Dates, greetings, prayer names, the dictafone, settings and Bill's chat all follow the selected language, and Bill is told to answer in it.
 - **Accounts** — create an account with name, email and password, or continue with Google once it is set up. Local passwords are salted and hashed with PBKDF2 (Web Crypto) and saved in this browser. Each account gets its own habits, tasks, notes, look, music and Bill chat.
 - **Typed greeting** — after signing up or in, the app types "Good morning/afternoon/evening, <name>" before revealing the dashboard.
 - **Dictafone** — tap the mic (Web Speech API in Chrome, Edge and Safari) and speak naturally. Every word appears in an editable box, and when you stop speaking (or press Schedule) the app shows a dark **"Here's everything I heard"** card that repeats the full transcript and lists every task, date and time it understood. Typing in the box works the same way where voice input is unavailable.
   - Example: `read 20 pages of books at tomorrow till 2015` → **Read 20 pages of books**, tomorrow at **20:15**, tag *learn*.
-  - Understands: today / tonight / tomorrow / day after tomorrow, weekdays ("on Friday", "next Monday"), "in 3 days", "next week", dates ("25 December", "1st of January", "3/1"), times ("at 6 pm", "till 2015", "at 20:15", "half past seven", "quarter to six", "noon", "midnight", "in the morning"), durations ("for 45 minutes", "for an hour") and several clauses in one breath ("… and …", "then", "also", new lines).
+  - Understands (in English, Russian and Uzbek): today / tonight / tomorrow / day after tomorrow, weekdays ("on Friday", "next Monday"), "in 3 days", "next week", dates ("25 December", "1st of January", "3/1"), times ("at 6 pm", "till 2015", "at 20:15", "half past seven", "quarter to six", "noon", "midnight", "in the morning"), durations ("for 45 minutes", "for an hour") and several clauses in one breath ("… and …", "then", "also", new lines).
   - Each clause becomes a scheduled task (if it has a day or time), a plain task, or a note ("note that …", "remember that …"). Edit the text and press "Schedule this again" to replace the batch, or press Undo to remove it. Tasks show a due chip ("Tomorrow · 20:15", red when overdue) and are sorted with open scheduled tasks first.
   - The parser lives in `src/schedule.ts` and runs entirely on the device, so scheduling works offline. Heuristics: hours 1–8 without am/pm are read as evening unless you say "morning"; a day without a time defaults to 09:00 (today: the next full hour, or 09:00 if still ahead).
 - **Bill** — an AI chat companion. Card in the dashboard, opens a chat drawer with saved history (per account, last 60 messages, in `localStorage`). Suggested prompts cover study planning, procrastination, conflict and tawakkul. Bill is instructed to:
   - help with studies step by step (explanations, plans, quizzes, small next steps);
   - answer personal situations from three labelled angles — **Islamic** (Qur'an, authentic Sunnah, mainstream scholarship), **Dunya** (practical worldly considerations) and **Akhirah** (what pleases Allah, intention, character, lasting reward) — then give one clear recommendation and a next step;
   - never invent verses, hadith or fatwas, say when it is unsure, not pose as a mufti/doctor/lawyer/therapist, and point to qualified people or emergency help for serious matters;
-  - reply in the user's language, briefly and respectfully.
+  - reply in the language chosen in the app (English, Russian or Uzbek), briefly and respectfully.
   Chat messages are sent through the server (`/api/chat`) so the API key never reaches the browser. Bill needs an internet connection; the rest of the app does not.
 - **Prayer times** — all 14 regions of Uzbekistan, calculated on the device (Fajr 18°, Isha 15°, Hanafi Asr, UTC+5) in `src/prayer.ts`. Hijri date via the browser's Umm al-Qura calendar.
-- **Looks** — five colour palettes and four themes (Girih stars, Mihrab arches, Arabesque, Plain), per account. Themes are SVG masks in `public/patterns.css`.
+- **Looks** — six warm colour palettes — Linen (default: paper, forest green and terracotta), Forest, Sea, Rose, Sunset and Night — and four themes (Girih stars, Mihrab arches, Arabesque, Plain), per account. Themes are SVG masks in `public/patterns.css`.
 - **Music** — add MP3, M4A, OGG, WAV, AAC, OPUS or FLAC files; stored in IndexedDB and played from a built-in player bar.
 - **Offline** — `public/sw.js` caches the app shell, hashed bundle, fonts and icons on the first visit and skips `/auth/*` and `/api/*`. Fonts are self-hosted in `public/fonts`.
 - **Google sign-in** (optional) — OAuth code flow; the browser only receives a verified name and email.
@@ -36,7 +37,7 @@ A local-first personal dashboard: habits, tasks and notes, a dictafone that sche
 | `SESSION_SECRET` | secret | Any long random string for signing the short-lived Google cookie. |
 
 - `GET /api/chat/status` returns `{ configured, model }` so you can check that the key is wired.
-- `POST /api/chat` accepts `{ messages, name }`, keeps the last 16 turns / 4000 chars each, sends them to `{AI_BASE_URL}/chat/completions` (i.e. `https://api.unorouter.com/v1/chat/completions` by default) with a system prompt for Bill, and returns `{ reply }`. The key is sent as `Authorization: Bearer …` from the server only. Errors are returned as `{ error: 'not_configured' | 'upstream_auth' | 'upstream_model' | 'rate_limited' | 'upstream' | 'network' | 'timeout' | 'empty_reply' }`. Upstream calls time out after 45 seconds (`timeout`, HTTP 504).
+- `POST /api/chat` accepts `{ messages, name, lang }` (`lang` is `en`, `ru` or `uz` and makes Bill reply in that language), keeps the last 16 turns / 4000 chars each, sends them to `{AI_BASE_URL}/chat/completions` (i.e. `https://api.unorouter.com/v1/chat/completions` by default) with a system prompt for Bill, and returns `{ reply }`. The key is sent as `Authorization: Bearer …` from the server only. Errors are returned as `{ error: 'not_configured' | 'upstream_auth' | 'upstream_model' | 'rate_limited' | 'upstream' | 'network' | 'timeout' | 'empty_reply' }`. Upstream calls time out after 45 seconds (`timeout`, HTTP 504).
 - Newer reasoning-style models (`o…`, `gpt-5…`) get `max_completion_tokens` instead of `max_tokens`/`temperature`.
 - Set secrets with the secure Project Secrets form (Freecode) or **Settings → Variables and Secrets** (Cloudflare Pages). If a key has been pasted into a chat, rotate it with the provider afterwards.
 

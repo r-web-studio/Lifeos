@@ -15,7 +15,7 @@ export function musicSupported() {
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (!musicSupported()) {
-      reject(new Error('This browser does not support saving music offline.'))
+      reject(new Error('music.err.unsupported'))
       return
     }
     const request = indexedDB.open(DB_NAME, 1)
@@ -24,22 +24,22 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' })
     }
     request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error || new Error('Could not open music storage.'))
+    request.onerror = () => reject(request.error || new Error('music.err.storage'))
   })
 }
 
 function done(tx: IDBTransaction) {
   return new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error || new Error('Music storage failed.'))
-    tx.onabort = () => reject(tx.error || new Error('Music storage was cancelled.'))
+    tx.onerror = () => reject(tx.error || new Error('music.err.storage'))
+    tx.onabort = () => reject(tx.error || new Error('music.err.cancelled'))
   })
 }
 
 function requestResult<T>(request: IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
     request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error || new Error('Music storage failed.'))
+    request.onerror = () => reject(request.error || new Error('music.err.storage'))
   })
 }
 
@@ -85,7 +85,7 @@ export async function addTracks(files: File[]): Promise<{ added: number; skipped
     await done(tx)
   } catch (err) {
     db.close()
-    throw new Error('Could not save the music. The browser storage may be full.')
+    throw new Error('music.err.full')
   }
   db.close()
   return { added, skipped }

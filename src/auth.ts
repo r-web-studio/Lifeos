@@ -44,7 +44,7 @@ function publicUser(account: Account): SessionUser {
 }
 
 async function hashPassword(password: string, salt: Uint8Array) {
-  if (!globalThis.crypto?.subtle) throw new Error('Accounts need a secure (https) connection in this browser.')
+  if (!globalThis.crypto?.subtle) throw new Error('auth.err.insecure')
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits'])
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(salt), iterations: ITERATIONS, hash: 'SHA-256' }, key, 256)
   return toBase64(new Uint8Array(bits))
@@ -78,12 +78,12 @@ export function currentSession(): SessionUser | null {
 export async function signUp(name: string, email: string, password: string): Promise<SessionUser> {
   const cleanName = name.trim().replace(/\s+/g, ' ')
   const cleanEmail = normaliseEmail(email)
-  if (cleanName.length < 2) throw new Error('Please enter your name.')
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) throw new Error('Please enter a valid email address.')
-  if (password.length < 6) throw new Error('Use a password with at least 6 characters.')
+  if (cleanName.length < 2) throw new Error('auth.err.name')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) throw new Error('auth.err.email')
+  if (password.length < 6) throw new Error('auth.err.passwordShort')
   const accounts = readAccounts()
   if (accounts.some(a => a.email === cleanEmail)) {
-    throw new Error('An account with this email already exists on this device. Sign in instead.')
+    throw new Error('auth.err.exists')
   }
   const salt = crypto.getRandomValues(new Uint8Array(16))
   const hash = await hashPassword(password, salt)
@@ -98,13 +98,13 @@ export async function signUp(name: string, email: string, password: string): Pro
 export async function signIn(email: string, password: string): Promise<SessionUser> {
   const cleanEmail = normaliseEmail(email)
   const account = readAccounts().find(a => a.email === cleanEmail)
-  if (!account) throw new Error('No account with this email on this device yet. Create one first.')
+  if (!account) throw new Error('auth.err.noAccount')
   if (account.provider === 'google' && !account.hash) {
-    throw new Error('This account was created with Google. Use “Continue with Google” to sign in.')
+    throw new Error('auth.err.googleAccount')
   }
-  if (!account.salt || !account.hash) throw new Error('This account has no password. Use Google to sign in.')
+  if (!account.salt || !account.hash) throw new Error('auth.err.noPassword')
   const hash = await hashPassword(password, fromBase64(account.salt))
-  if (!sameHash(hash, account.hash)) throw new Error('That password does not match. Try again.')
+  if (!sameHash(hash, account.hash)) throw new Error('auth.err.wrongPassword')
   return startSession(account)
 }
 

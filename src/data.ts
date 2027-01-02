@@ -1,3 +1,5 @@
+import { translate, type Lang } from './i18n'
+
 export const brand = 'Personal OS'
 export const heading = 'Today'
 
@@ -38,25 +40,27 @@ function history(filled: number[], todayDone: boolean): Record<string, boolean> 
 }
 
 // Sample data shown on first visit: the last two weeks of habits plus a few tasks and notes.
-export function seed(): Store {
+// Names are written in the language the app was first opened in; after that they are the user's own data.
+export function seed(lang: Lang = 'en'): Store {
+  const s = (key: Parameters<typeof translate>[1]) => translate(lang, key)
   return {
     habits: [
-      { id: 'h1', name: 'Morning pages', history: history([1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1], true) },
-      { id: 'h2', name: 'Move for 30 minutes', history: history([1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1], true) },
-      { id: 'h3', name: 'Deep work, 90 minutes', history: history([0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1], false) },
-      { id: 'h4', name: 'Read 20 pages', history: history([1, 1, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1], true) },
-      { id: 'h5', name: 'Lights out by 11', history: history([1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 0, 1, 1], false) },
+      { id: 'h1', name: s('seed.h1'), history: history([1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1], true) },
+      { id: 'h2', name: s('seed.h2'), history: history([1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1], true) },
+      { id: 'h3', name: s('seed.h3'), history: history([0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1], false) },
+      { id: 'h4', name: s('seed.h4'), history: history([1, 1, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1], true) },
+      { id: 'h5', name: s('seed.h5'), history: history([1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 0, 1, 1], false) },
     ],
     tasks: [
-      { id: 't1', title: "Sketch the week's three outcomes", tag: 'work', done: false },
-      { id: 't2', title: 'Book dentist appointment', tag: 'life', done: false },
-      { id: 't3', title: 'Walk after lunch', tag: 'health', done: true },
-      { id: 't4', title: 'Finish chapter 4 notes', tag: 'learn', done: false },
-      { id: 't5', title: 'Reply to Sam about Saturday', tag: 'life', done: false },
+      { id: 't1', title: s('seed.t1'), tag: 'work', done: false },
+      { id: 't2', title: s('seed.t2'), tag: 'life', done: false },
+      { id: 't3', title: s('seed.t3'), tag: 'health', done: true },
+      { id: 't4', title: s('seed.t4'), tag: 'learn', done: false },
+      { id: 't5', title: s('seed.t5'), tag: 'life', done: false },
     ],
     notes: [
-      { id: 'n1', text: 'Weekly review on Sundays: what moved, what stalled, what to drop.', at: Date.now() - 1000 * 60 * 60 * 20, pinned: true },
-      { id: 'n2', text: 'Books to look up: Four Thousand Weeks, Slow Productivity.', at: Date.now() - 1000 * 60 * 60 * 44, pinned: false },
+      { id: 'n1', text: s('seed.n1'), at: Date.now() - 1000 * 60 * 60 * 20, pinned: true },
+      { id: 'n2', text: s('seed.n2'), at: Date.now() - 1000 * 60 * 60 * 44, pinned: false },
     ],
   }
 }

@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { newId } from './data'
+import type { TextKey } from './i18n'
+import { useI18n } from './i18n-react'
 
 export type ChatMessage = { id: string; role: 'user' | 'assistant'; content: string; at: number; error?: boolean }
 
@@ -7,12 +9,8 @@ const CHAT_PREFIX = 'personal-os-chat:'
 const MAX_STORED = 60
 const MAX_SENT = 16
 
-export const BILL_SUGGESTIONS = [
-  'Help me plan two hours of study tonight',
-  'I keep delaying my work — what should I do?',
-  'How do I deal with someone who hurts me?',
-  'Explain tawakkul simply, with a daily habit',
-]
+// Suggested prompts are stored as i18n keys so they follow the interface language.
+export const BILL_SUGGESTION_KEYS: TextKey[] = ['bill.sug1', 'bill.sug2', 'bill.sug3', 'bill.sug4']
 
 function loadChat(userId: string): ChatMessage[] {
   try {
@@ -88,20 +86,22 @@ function Rich({ text }: { text: string }) {
 
 /* -------------------------------- component ------------------------------- */
 
-function failureText(error: string | undefined, status: number): string {
-  if (error === 'not_configured') return 'Bill is not switched on on this deployment yet. The site owner needs to add the AI_API_KEY secret and publish/deploy the site again.'
-  if (error === 'rate_limited') return 'The AI service is busy or the key has reached its limit. Free models allow about one message a minute — wait a moment and try again.'
-  if (error === 'upstream_auth') return 'The AI service rejected the key. The site owner should check that AI_API_KEY holds a valid UnoRouter key.'
-  if (error === 'upstream_model') return 'The AI service did not accept the chosen model. The site owner can set AI_MODEL to another model id from UnoRouter (or leave it unset to use free-auto).'
-  if (error === 'upstream') return 'The AI service returned an error (' + status + '). Please try again in a moment.'
-  if (error === 'timeout') return 'Bill took too long to answer — the AI service did not reply in time. Your message is saved; try again in a moment.'
-  if (error === 'empty_reply') return 'Bill had nothing to say that time. Try asking again, perhaps more specifically.'
-  if (error === 'network') return 'I cannot reach my brain right now — the connection between this site and the AI service failed. In a local preview the server has no internet access; on the published site, try again in a moment.'
-  if (status === 404) return 'Bill is not available on this address yet. The AI needs the published site (Freecode Worker or Cloudflare Pages), not plain files.'
-  return 'I could not reach the AI service (error ' + (status || 'network') + '). Your message is saved — try again in a moment.'
+function failureText(error: string | undefined, status: number, t: (key: TextKey, vars?: Record<string, string | number>) => string): string {
+  if (error === 'not_configured') return t('bill.err.not_configured')
+  if (error === 'rate_limited') return t('bill.err.rate_limited')
+  if (error === 'upstream_auth') return t('bill.err.upstream_auth')
+  if (error === 'upstream_model') return t('bill.err.upstream_model')
+  if (error === 'upstream') return t('bill.err.upstream', { status })
+  if (error === 'timeout') return t('bill.err.timeout')
+  if (error === 'empty_reply') return t('bill.err.empty_reply')
+  if (error === 'network') return t('bill.err.network')
+  if (status === 404) return t('bill.err.404')
+  return t('bill.err.generic', { status: String(status || 'network') })
 }
 
 export default function Bill({ userId, userName }: { userId: string; userName: string }) {
+  const { t, lang } = useI18n()
+  const suggestions = BILL_SUGGESTION_KEYS.map(key => t(key))
   const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadChat(userId))
   const [input, setInput] = useState('')
@@ -161,19 +161,17 @@ export default function Bill({ userId, userName }: { userId: string; userName: s
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ messages: outgoing, name: userName.split(' ')[0] || '' }),
+        body: JSON.stringify({ messages: outgoing, name: userName.split(' ')[0] || '', lang }),
       })
       const data = (await res.json().catch(() => null)) as { reply?: string; error?: string } | null
       if (!res.ok || !data || typeof data.reply !== 'string') {
-        const detail = failureText(data?.error, res.status)
+        const detail = failureText(data?.error, res.status, t)
         setMessages(list => [...list.filter(m => !m.error), { id: newId(), role: 'assistant', content: detail, at: Date.now(), error: true }])
       } else {
         setMessages(list => [...list.filter(m => !m.error), { id: newId(), role: 'assistant', content: data.reply as string, at: Date.now() }])
       }
     } catch (err) {
-      const detail = typeof navigator !== 'undefined' && navigator.onLine === false
-        ? 'You are offline right now. Your message is saved here — press “Try again” when you are back online.'
-        : failureText('network', 0)
+      const detail = failureText('network', 0, t)
       setMessages(list => [...list.filter(m => !m.error), { id: newId(), role: 'assistant', content: detail, at: Date.now(), error: true }])
     } finally {
       setBusy(false)
@@ -207,7 +205,7 @@ export default function Bill({ userId, userName }: { userId: string; userName: s
 
   function clearChat() {
     if (!messages.length) return
-    if (!window.confirm('Clear your chat with Bill? This cannot be undone.')) return
+    if (!window.confirm(t('bill.confirmClear'))) return
     setMessages([])
     setInput('')
   }
@@ -226,45 +224,45 @@ export default function Bill({ userId, userName }: { userId: string; userName: s
       <div className="bill-card-head">
         <span className="bill-avatar" aria-hidden="true">B</span>
         <div>
-          <h2 id="bill-title">Bill</h2>
-          <p>Study help, and advice for whatever you are facing — looked at from the Islamic, dunya and akhirah sides.</p>
+          <h2 id="bill-title">{t('bill.title')}</h2>
+          <p>{t('bill.cardDesc')}</p>
         </div>
       </div>
-      <div className="bill-prompts" role="group" aria-label="Suggested questions for Bill">
-        {BILL_SUGGESTIONS.slice(0, 3).map(text => <button key={text} type="button" className="bill-prompt" onClick={() => ask(text)}>{text}</button>)}
+      <div className="bill-prompts" role="group" aria-label={t('bill.promptsAria')}>
+        {suggestions.slice(0, 3).map(text => <button key={text} type="button" className="bill-prompt" onClick={() => ask(text)}>{text}</button>)}
       </div>
       <div className="bill-card-foot">
-        <button type="button" className="btn" onClick={() => setOpen(true)}>Open chat with Bill</button>
-        <span>{realMessages ? realMessages + (realMessages === 1 ? ' message saved' : ' messages saved') : 'Online only · your chat stays on this device'}</span>
+        <button type="button" className="btn" onClick={() => setOpen(true)}>{t('bill.open')}</button>
+        <span>{realMessages ? t(realMessages === 1 ? 'bill.savedOne' : 'bill.savedMany', { n: realMessages }) : t('bill.savedNone')}</span>
       </div>
     </section>
 
     {open && <div className="bill-backdrop" onClick={() => setOpen(false)}>
-      <aside className="bill-panel" role="dialog" aria-modal="true" aria-label="Chat with Bill" onClick={e => e.stopPropagation()}>
+      <aside className="bill-panel" role="dialog" aria-modal="true" aria-label={t('bill.panelAria')} onClick={e => e.stopPropagation()}>
         <header className="bill-head">
           <span className="bill-avatar" aria-hidden="true">B</span>
           <div className="bill-head-text">
-            <strong>Bill</strong>
-            <span>Studies · Deen · Dunya · Akhirah</span>
+            <strong>{t('bill.title')}</strong>
+            <span>{t('bill.headSub')}</span>
           </div>
-          {messages.length > 0 && <button type="button" className="icon-btn" onClick={clearChat} aria-label="Clear chat"><IconTrash /></button>}
-          <button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label="Close chat"><IconClose /></button>
+          {messages.length > 0 && <button type="button" className="icon-btn" onClick={clearChat} aria-label={t('bill.clear')}><IconTrash /></button>}
+          <button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label={t('bill.close')}><IconClose /></button>
         </header>
 
-        <div className="bill-thread" ref={threadRef} role="log" aria-live="polite" aria-label="Conversation with Bill">
+        <div className="bill-thread" ref={threadRef} role="log" aria-live="polite" aria-label={t('bill.threadAria')}>
           {serverDown && <div className="bill-banner" role="status">
-            <strong>Bill can’t answer on this address yet.</strong>
-            <p>The chat service is not running here, or its AI_API_KEY secret has not reached this deployment. A local preview cannot use the key — open the published site and try again.</p>
-            <button type="button" className="link-btn" onClick={() => setStatusTick(t => t + 1)}>Check again</button>
+            <strong>{t('bill.bannerTitle')}</strong>
+            <p>{t('bill.bannerBody')}</p>
+            <button type="button" className="link-btn" onClick={() => setStatusTick(n => n + 1)}>{t('bill.checkAgain')}</button>
           </div>}
 
           {!messages.length && <div className="bill-welcome">
             <p className="bill-salam" lang="ar" dir="rtl">السلام عليكم</p>
-            <h3>Assalamu alaikum{userName ? ', ' + userName.split(' ')[0] : ''}. I’m Bill.</h3>
-            <p>Bring me a subject you are studying, or a situation that is weighing on you. I will help you understand it and think it through from three sides: what Islam guides you to, what works in this world, and what will count for your akhirah.</p>
-            <p className="bill-caveat">I’m an AI companion, not a scholar, doctor or lawyer. For binding religious rulings or serious personal matters, please also ask a qualified person you trust.</p>
+            <h3>{t('bill.welcomeTitle', { name: userName ? ', ' + userName.split(' ')[0] : '' })}</h3>
+            <p>{t('bill.welcomeBody')}</p>
+            <p className="bill-caveat">{t('bill.caveat')}</p>
             <div className="bill-prompts">
-              {BILL_SUGGESTIONS.map(text => <button key={text} type="button" className="bill-prompt" onClick={() => send(text)} disabled={busy}>{text}</button>)}
+              {suggestions.map(text => <button key={text} type="button" className="bill-prompt" onClick={() => send(text)} disabled={busy}>{text}</button>)}
             </div>
           </div>}
 
@@ -272,14 +270,14 @@ export default function Bill({ userId, userName }: { userId: string; userName: s
             {m.error ? <p>{m.content}</p> : <Rich text={m.content} />}
           </div>)}
 
-          {busy && <div className="bubble assistant typing" role="status"><span className="typing-dots" aria-hidden="true"><i /><i /><i /></span> Bill is thinking…</div>}
+          {busy && <div className="bubble assistant typing" role="status"><span className="typing-dots" aria-hidden="true"><i /><i /><i /></span> {t('bill.thinking')}</div>}
         </div>
 
-        {lastFailed && <button type="button" className="link-btn bill-retry" onClick={retry} disabled={busy}>Try that message again</button>}
+        {lastFailed && <button type="button" className="link-btn bill-retry" onClick={retry} disabled={busy}>{t('bill.retry')}</button>}
 
         <form className="bill-composer" onSubmit={submit}>
-          <textarea ref={inputRef} rows={1} aria-label="Message Bill"
-            placeholder={serverDown ? 'Bill is not switched on here yet…' : 'Ask Bill about a subject or a situation…'}
+          <textarea ref={inputRef} rows={1} aria-label={t('bill.inputAria')}
+            placeholder={serverDown ? t('bill.inputPhOff') : t('bill.inputPh')}
             disabled={serverDown}
             value={input} onChange={e => setInput(e.target.value)}
             onKeyDown={e => {
@@ -288,11 +286,11 @@ export default function Bill({ userId, userName }: { userId: string; userName: s
                 send(input)
               }
             }} />
-          <button type="submit" className="btn bill-send" disabled={busy || serverDown || !input.trim()} aria-label="Send message">
-            <IconSend /><span>Send</span>
+          <button type="submit" className="btn bill-send" disabled={busy || serverDown || !input.trim()} aria-label={t('bill.send')}>
+            <IconSend /><span>{t('bill.send')}</span>
           </button>
         </form>
-        <p className="bill-foot-note">Bill needs an internet connection. Your conversation is saved on this device for this account.</p>
+        <p className="bill-foot-note">{t('bill.footNote')}</p>
       </aside>
     </div>}
   </>

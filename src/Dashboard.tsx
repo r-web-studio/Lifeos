@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { brand, heading, TAGS, dateKey, dayOffset, newId, seed, type Habit, type Note, type Store, type Tag, type Task } from './data'
+import { brand, TAGS, dateKey, dayOffset, newId, seed, type Habit, type Note, type Store, type Tag, type Task } from './data'
 import Bill from './Bill'
 import Dictafone from './Dictafone'
 import { formatDue, isOverdue, parseDictation, type ParsedItem } from './schedule'
@@ -13,6 +13,12 @@ import {
   removeTrack, type TrackMeta,
 } from './music'
 import type { SessionUser } from './auth'
+import { LangSwitch } from './Auth'
+import type { Lang, TextKey } from './i18n'
+import { useI18n } from './i18n-react'
+
+// Region/city/tag keys are built from ids; this keeps the casts in one place.
+const textKey = (key: string) => key as TextKey
 
 const STORE_PREFIX = 'personal-os-store:'
 const SETTINGS_PREFIX = 'personal-os-settings:'
@@ -23,7 +29,7 @@ function isStore(value: unknown): value is Store {
   return !!s && Array.isArray(s.tasks) && Array.isArray(s.habits) && Array.isArray(s.notes)
 }
 
-function loadStore(userId: string): Store {
+function loadStore(userId: string, lang: Lang): Store {
   try {
     const raw = localStorage.getItem(STORE_PREFIX + userId)
     if (raw) {
@@ -42,7 +48,7 @@ function loadStore(userId: string): Store {
   } catch (err) {
     // Storage unavailable or unreadable: start from the sample day.
   }
-  return seed()
+  return seed(lang)
 }
 
 function loadSettings(userId: string): Settings {
@@ -76,6 +82,7 @@ const IconMusic = () => <svg viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
 /* ---------------------------------- music ---------------------------------- */
 
 function useMusic() {
+  const { t } = useI18n()
   const [tracks, setTracks] = useState<TrackMeta[]>([])
   const [ready, setReady] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -100,7 +107,7 @@ function useMusic() {
     }
     listTracks()
       .then(list => { if (!cancelled) { setTracks(list); setReady(true) } })
-      .catch(() => { if (!cancelled) { setError('Saved music could not be loaded in this browser.'); setReady(true) } })
+      .catch(() => { if (!cancelled) { setError(t('music.err.load')); setReady(true) } })
     return () => { cancelled = true }
   }, [])
 
@@ -123,7 +130,7 @@ function useMusic() {
     try {
       const blob = await getTrackBlob(id)
       if (!blob) {
-        setError('That track is no longer in storage. Add the file again.')
+        setError(t('music.err.gone'))
         return
       }
       releaseUrl()
@@ -137,10 +144,10 @@ function useMusic() {
       try {
         await audio.play()
       } catch (err) {
-        setError('This file could not be played. Your browser may not support its format.')
+        setError(t('music.err.format'))
       }
     } catch (err) {
-      setError('This file could not be opened from storage.')
+      setError(t('music.err.open'))
     }
   }
 
@@ -153,7 +160,7 @@ function useMusic() {
       playTrack(list[0].id)
       return
     }
-    if (audio.paused) audio.play().catch(() => setError('This file could not be played.'))
+    if (audio.paused) audio.play().catch(() => setError(t('music.err.play')))
     else audio.pause()
   }
 
@@ -200,10 +207,10 @@ function useMusic() {
     try {
       const result = await addTracks(files)
       setTracks(await listTracks())
-      if (result.added === 0) setError('No audio files were found in that selection. Try MP3, M4A, OGG, WAV or FLAC.')
-      else if (result.skipped > 0) setError(result.added + ' added, ' + result.skipped + ' skipped because they were not audio.')
+      if (result.added === 0) setError(t('music.err.noAudio'))
+      else if (result.skipped > 0) setError(t('music.err.skipped', { added: result.added, skipped: result.skipped }))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the music.')
+      setError(err instanceof Error && err.message.startsWith('music.err.') ? t(textKey(err.message)) : t('music.err.save'))
     }
     setAdding(false)
   }
@@ -227,7 +234,7 @@ function useMusic() {
       await removeTrack(id)
       setTracks(await listTracks())
     } catch (err) {
-      setError('That track could not be removed.')
+      setError(t('music.err.remove'))
     }
   }
 
@@ -237,7 +244,7 @@ function useMusic() {
     onTimeUpdate: (e: React.SyntheticEvent<HTMLAudioElement>) => setElapsed(e.currentTarget.currentTime || 0),
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLAudioElement>) => setDuration(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0),
     onEnded: () => next(),
-    onError: () => { if (currentIdRef.current) setError('This file could not be played. Your browser may not support its format.') },
+    onError: () => { if (currentIdRef.current) setError(t('music.err.format')) },
   }
 
   const current = tracks.find(t => t.id === currentId) || null
@@ -249,8 +256,13 @@ function useMusic() {
 
 /* --------------------------------- helpers --------------------------------- */
 
-const fmtDay = (d: Date) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
-const fmtLong = (d: Date) => d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
+const fmtDay = (d: Date, locale: string) => d.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' })
+const fmtLong = (d: Date, locale: string) => d.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })
+
+/** "Tashkent city · Tashkent" in the current language. */
+function regionLabel(id: string, t: ReturnType<typeof useI18n>['t']) {
+  return t(textKey('region.' + id)) + ' · ' + t(textKey('city.' + id))
+}
 
 // Days in a row ending today; an unchecked today does not break the streak yet.
 function streakOf(habit: Habit) {
@@ -267,25 +279,26 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 /* ------------------------------- prayer panel ------------------------------ */
 
 function PrayerPanel({ regionId, onRegion, now }: { regionId: string; onRegion: (id: string) => void; now: Date }) {
+  const { t, lang } = useI18n()
   const region = REGIONS.find(r => r.id === regionId) || REGIONS[0]
   const dayStamp = dateKey(new Date(now.getTime() + 5 * 3600000))
   // Recalculate when the region changes or the Uzbekistan date rolls over.
   const times = useMemo(() => prayerTimes(now, region), [dayStamp, region.id])
   const nowMin = uzMinutes(now)
   const next = nextPrayer(times, nowMin)
-  const hijri = hijriDate(now)
-  const longDate = uzLongDate(now)
+  const hijri = hijriDate(now, lang)
+  const longDate = uzLongDate(now, lang)
 
   return <section className="prayer" aria-labelledby="prayer-title">
     <div className="prayer-head">
       <div>
-        <h2 id="prayer-title">Prayer times</h2>
+        <h2 id="prayer-title">{t('prayer.title')}</h2>
         <p className="prayer-sub">{longDate}{hijri ? ' · ' + hijri : ''}</p>
       </div>
       <label className="region-pick">
-        <span className="visually-hidden">Region in Uzbekistan</span>
-        <select value={region.id} onChange={e => onRegion(e.target.value)} aria-label="Region in Uzbekistan">
-          {REGIONS.map(r => <option key={r.id} value={r.id}>{r.name} · {r.city}</option>)}
+        <span className="visually-hidden">{t('prayer.region')}</span>
+        <select value={region.id} onChange={e => onRegion(e.target.value)} aria-label={t('prayer.region')}>
+          {REGIONS.map(r => <option key={r.id} value={r.id}>{regionLabel(r.id, t)}</option>)}
         </select>
       </label>
     </div>
@@ -295,15 +308,15 @@ function PrayerPanel({ regionId, onRegion, now }: { regionId: string; onRegion: 
         const passed = times[key] <= nowMin && !isNext
         return <li key={key} className={'prayer-tile' + (isNext ? ' next' : passed ? ' passed' : '') + (key === 'sunrise' ? ' info' : '')}>
           <span className="p-ar" lang="ar" dir="rtl">{PRAYER_INFO[key].arabic}</span>
-          <span className="p-label">{PRAYER_INFO[key].label}</span>
+          <span className="p-label">{t(textKey('prayer.' + key))}</span>
           <b>{formatClock(times[key])}</b>
         </li>
       })}
     </ol>
     <p className="prayer-next">
       <span className="prayer-dot" aria-hidden="true" />
-      Next: <b>{PRAYER_INFO[next.key].label}</b>{next.tomorrow ? ' tomorrow' : ''} in {durationText(next.inMinutes)}
-      <span className="prayer-method">Fajr 18° · Isha 15° · Hanafi Asr · {region.city}</span>
+      {t('prayer.next')} <b>{t(textKey('prayer.' + next.key))}</b>{next.tomorrow ? ' ' + t('prayer.tomorrow') : ''} {t('prayer.in', { time: durationText(next.inMinutes, lang) })}
+      <span className="prayer-method">{t('prayer.method', { city: t(textKey('city.' + region.id)) })}</span>
     </p>
   </section>
 }
@@ -317,53 +330,60 @@ function SettingsDrawer({ settings, user, onChange, onClose, onSignOut }: {
   onClose: () => void
   onSignOut: () => void
 }) {
+  const { t } = useI18n()
   const initial = user.name.trim().charAt(0).toUpperCase() || '?'
   return <div className="drawer-backdrop" onClick={onClose}>
-    <aside className="drawer" role="dialog" aria-modal="true" aria-label="Appearance and account" onClick={e => e.stopPropagation()}>
+    <aside className="drawer" role="dialog" aria-modal="true" aria-label={t('drawer.aria')} onClick={e => e.stopPropagation()}>
       <div className="drawer-head">
-        <h2>Make it yours</h2>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close settings"><IconClose /></button>
+        <h2>{t('drawer.title')}</h2>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('drawer.close')}><IconClose /></button>
       </div>
 
       <div className="drawer-section">
-        <h3>Colour palette</h3>
+        <h3>{t('drawer.language')}</h3>
+        <LangSwitch className="lang-switch drawer-lang" />
+        <p className="drawer-note">{t('drawer.languageNote')}</p>
+      </div>
+
+      <div className="drawer-section">
+        <h3>{t('drawer.palette')}</h3>
         <div className="palette-grid">
           {PALETTES.map(p => <button key={p.id} type="button" className="palette-option" aria-pressed={settings.palette === p.id}
             onClick={() => onChange({ palette: p.id })}>
             <span className="swatch" aria-hidden="true">{p.swatch.map(c => <i key={c} style={{ background: c }} />)}</span>
-            <span className="option-text"><strong>{p.name}</strong><em>{p.note}</em></span>
+            <span className="option-text"><strong>{t(p.nameKey)}</strong><em>{t(p.noteKey)}</em></span>
           </button>)}
         </div>
       </div>
 
       <div className="drawer-section">
-        <h3>Islamic theme</h3>
+        <h3>{t('drawer.theme')}</h3>
         <div className="theme-grid">
-          {THEMES.map(t => <button key={t.id} type="button" className="theme-option" aria-pressed={settings.theme === t.id}
-            onClick={() => onChange({ theme: t.id })}>
-            <span className="theme-swatch" data-preview={t.id} aria-hidden="true" />
-            <span className="option-text"><strong>{t.name}</strong><em>{t.note}</em></span>
+          {THEMES.map(th => <button key={th.id} type="button" className="theme-option" aria-pressed={settings.theme === th.id}
+            onClick={() => onChange({ theme: th.id })}>
+            <span className="theme-swatch" data-preview={th.id} aria-hidden="true" />
+            <span className="option-text"><strong>{t(th.nameKey)}</strong><em>{t(th.noteKey)}</em></span>
           </button>)}
         </div>
       </div>
 
       <div className="drawer-section">
-        <h3>Prayer region</h3>
-        <select className="region-select" aria-label="Prayer region" value={settings.region}
+        <h3>{t('drawer.region')}</h3>
+        <select className="region-select" aria-label={t('drawer.regionAria')} value={settings.region}
           onChange={e => onChange({ region: e.target.value })}>
-          {REGIONS.map(r => <option key={r.id} value={r.id}>{r.name} · {r.city}</option>)}
+          {REGIONS.map(r => <option key={r.id} value={r.id}>{regionLabel(r.id, t)}</option>)}
         </select>
-        <p className="drawer-note">Times are calculated on your device from each region's coordinates, so they also work offline. They can differ by a minute or two from your local mosque calendar.</p>
+        <p className="drawer-note">{t('drawer.regionNote')}</p>
       </div>
 
       <div className="drawer-section">
-        <h3>Account</h3>
+        <h3>{t('drawer.account')}</h3>
         <div className="account-box">
           <span className="avatar" aria-hidden="true">{initial}</span>
-          <div><strong>{user.name}</strong><em>{user.email} · {user.provider === 'google' ? 'Google account' : 'Local account'}</em></div>
+          <div><strong>{user.name}</strong><em>{user.email} · {user.provider === 'google' ? t('drawer.googleAccount') : t('drawer.localAccount')}</em></div>
         </div>
-        <button type="button" className="btn ghost" onClick={onSignOut}>Sign out</button>
-        <p className="drawer-note">Your data stays on this device after signing out, and comes back when you sign in again.</p>
+        <button type="button" className="btn ghost" onClick={onSignOut}>{t('drawer.signOut')}</button>
+        <p className="drawer-note">{t('drawer.accountNote')}</p>
       </div>
     </aside>
   </div>
@@ -372,9 +392,10 @@ function SettingsDrawer({ settings, user, onChange, onClose, onSignOut }: {
 /* -------------------------------- dashboard -------------------------------- */
 
 export default function Dashboard({ user, onSignOut }: { user: SessionUser; onSignOut: () => void }) {
+  const { t, lang, locale } = useI18n()
   const [settings, setSettings] = useState<Settings>(() => loadSettings(user.id))
   const [drawer, setDrawer] = useState(false)
-  const [store, setStore] = useState<Store>(() => loadStore(user.id))
+  const [store, setStore] = useState<Store>(() => loadStore(user.id, lang))
   const [range, setRange] = useState(7)
   const [selected, setSelected] = useState<number | null>(null)
   const [habitName, setHabitName] = useState('')
@@ -520,7 +541,7 @@ export default function Dashboard({ user, onSignOut }: { user: SessionUser; onSi
     setStore(s => ({ ...s, notes: s.notes.filter(n => n.id !== id) }))
   }
   function clearAll() {
-    if (window.confirm('Clear all habits, tasks and notes for this account on this device? This cannot be undone.')) {
+    if (window.confirm(t('foot.confirmClear'))) {
       setStore({ tasks: [], habits: [], notes: [] })
     }
   }
@@ -539,51 +560,51 @@ export default function Dashboard({ user, onSignOut }: { user: SessionUser; onSi
     <header className="bar">
       <div className="brand"><i aria-hidden="true" /><strong>{brand}</strong></div>
       <div className="bar-right">
-        <span className="date-pill">{fmtLong(now)}</span>
+        <span className="date-pill">{fmtLong(now, locale)}</span>
         <span className="user-chip"><span className="avatar" aria-hidden="true">{initial}</span>{user.name}</span>
-        <button type="button" className="icon-btn bordered" onClick={() => setDrawer(true)} aria-label="Appearance and account settings" aria-haspopup="dialog"><IconSliders /></button>
+        <button type="button" className="icon-btn bordered" onClick={() => setDrawer(true)} aria-label={t('dash.settings')} aria-haspopup="dialog"><IconSliders /></button>
       </div>
     </header>
 
     <section className="intro">
       <div>
-        <h1>{heading}</h1>
-        <p>Dictate your day, think it through with Bill, and keep habits, notes, prayer times and music in one place.</p>
+        <h1>{t('dash.heading')}</h1>
+        <p>{t('dash.lede')}</p>
       </div>
-      <div className="switch" role="group" aria-label="Chart range">
+      <div className="switch" role="group" aria-label={t('dash.range')}>
         {[7, 14, 30].map(n => <button key={n} type="button" aria-pressed={range === n}
-          onClick={() => { setSelected(null); setRange(n) }}>{n} days</button>)}
+          onClick={() => { setSelected(null); setRange(n) }}>{t('dash.days', { n })}</button>)}
       </div>
     </section>
 
-    <article className="hero" aria-label="Today at a glance">
+    <article className="hero" aria-label={t('dash.heroAria')}>
       <div className="hero-left">
         <div className="ring" style={{ '--p': score } as React.CSSProperties}>
           <div className="ring-in">
             <b>{score}%</b>
-            <span>daily routine</span>
+            <span>{t('dash.daily')}</span>
           </div>
         </div>
-        <p className="ring-cap">{habits.length ? doneToday + ' of ' + habits.length + ' habits done today' : 'No habits yet. Add one below.'}</p>
+        <p className="ring-cap">{habits.length ? t('dash.ringDone', { done: doneToday, total: habits.length }) : t('dash.ringNone')}</p>
       </div>
       <div className="hero-right">
         <div className="stats">
-          <div><span>Habits today</span><b>{doneToday}<small> / {habits.length}</small></b></div>
-          <div><span>Tasks done</span><b>{doneTasks}<small> / {tasks.length}</small></b></div>
-          <div><span>{range}-day average</span><b>{avg}%</b></div>
+          <div><span>{t('dash.statHabits')}</span><b>{doneToday}<small> / {habits.length}</small></b></div>
+          <div><span>{t('dash.statTasks')}</span><b>{doneTasks}<small> / {tasks.length}</small></b></div>
+          <div><span>{t('dash.statAvg', { n: range })}</span><b>{avg}%</b></div>
         </div>
         <div className="chart">
           <div className="chart-head">
-            <h2>Routine over time</h2>
-            <output>{fmtDay(days[active].d)}: {days[active].done} of {habits.length} habits</output>
+            <h2>{t('dash.chart')}</h2>
+            <output>{t('dash.chartOut', { day: fmtDay(days[active].d, locale), done: days[active].done, total: habits.length })}</output>
           </div>
-          <div className={'bars' + (range === 7 ? '' : ' compact')} role="group" aria-label="Habits completed per day">
+          <div className={'bars' + (range === 7 ? '' : ' compact')} role="group" aria-label={t('dash.barsAria')}>
             {days.map((day, i) => <button key={day.key} type="button" aria-pressed={active === i}
-              aria-label={fmtDay(day.d) + ', ' + day.done + ' of ' + habits.length + ' habits'}
+              aria-label={t('dash.barAria', { day: fmtDay(day.d, locale), done: day.done, total: habits.length })}
               onClick={() => setSelected(i)}>
               <span className="bar" style={{ height: Math.max(4, day.done / peak * 86) + '%' }} />
               <em>{range === 7
-                ? day.d.toLocaleDateString('en-GB', { weekday: 'short' })
+                ? day.d.toLocaleDateString(locale, { weekday: 'short' })
                 : range === 14 || i % 5 === 0 || i === days.length - 1 ? day.d.getDate() : ''}</em>
             </button>)}
           </div>
@@ -599,8 +620,8 @@ export default function Dashboard({ user, onSignOut }: { user: SessionUser; onSi
       <div className="col">
         <section aria-labelledby="habits-title">
           <div className="sec-head">
-            <h2 id="habits-title">Habits</h2>
-            <span className="count">{doneToday} of {habits.length} done today</span>
+            <h2 id="habits-title">{t('habits.title')}</h2>
+            <span className="count">{t('habits.count', { done: doneToday, total: habits.length })}</span>
           </div>
           {habits.length > 0 && <ul className="rows habits">
             {habits.map(h => {
@@ -608,75 +629,73 @@ export default function Dashboard({ user, onSignOut }: { user: SessionUser; onSi
               const st = streakOf(h)
               return <li key={h.id} className={done ? 'done' : ''}>
                 <button type="button" className="check" aria-pressed={done}
-                  aria-label={(done ? 'Mark not done today: ' : 'Mark done today: ') + h.name} onClick={() => toggleHabit(h.id)}>
+                  aria-label={t(done ? 'habits.markUndone' : 'habits.markDone', { name: h.name })} onClick={() => toggleHabit(h.id)}>
                   <IconCheck />
                 </button>
                 <div className="row-main">
                   <span className="row-title">{h.name}</span>
-                  <span className="row-meta">{st > 0 ? st + '-day streak' : 'No streak yet'}</span>
+                  <span className="row-meta">{st > 0 ? t('habits.streak', { n: st }) : t('habits.noStreak')}</span>
                 </div>
                 <div className="dots" aria-hidden="true">
                   {[-6, -5, -4, -3, -2, -1, 0].map(i => {
                     const on = !!h.history[dateKey(dayOffset(i))]
-                    return <span key={i} className={(on ? 'on' : 'off') + (i === 0 ? ' today' : '')} title={on ? 'Done' : 'Not done'} />
+                    return <span key={i} className={(on ? 'on' : 'off') + (i === 0 ? ' today' : '')} title={on ? t('tasks.filterDone') : ''} />
                   })}
                 </div>
-                <button type="button" className="remove" aria-label={'Remove habit: ' + h.name} onClick={() => removeHabit(h.id)}>
+                <button type="button" className="remove" aria-label={t('habits.remove', { name: h.name })} onClick={() => removeHabit(h.id)}>
                   <span aria-hidden="true">×</span>
                 </button>
               </li>
             })}
           </ul>}
-          {!habits.length && <p className="empty">No habits yet. Start with one small thing you want to do most days.</p>}
+          {!habits.length && <p className="empty">{t('habits.empty')}</p>}
           <form className="add" onSubmit={addHabit}>
-            <input aria-label="New habit" placeholder="Add a habit, like “Stretch for 5 minutes”" value={habitName} onChange={e => setHabitName(e.target.value)} />
-            <button type="submit" className="btn">Add habit</button>
+            <input aria-label={t('habits.newAria')} placeholder={t('habits.newPh')} value={habitName} onChange={e => setHabitName(e.target.value)} />
+            <button type="submit" className="btn">{t('habits.add')}</button>
           </form>
         </section>
 
         <section aria-labelledby="tasks-title">
           <div className="sec-head">
-            <h2 id="tasks-title">Tasks</h2>
-            <span className="count">{doneTasks} of {tasks.length} done{scheduledOpen ? ' · ' + scheduledOpen + ' scheduled' : ''}</span>
+            <h2 id="tasks-title">{t('tasks.title')}</h2>
+            <span className="count">{scheduledOpen ? t('tasks.countScheduled', { done: doneTasks, total: tasks.length, n: scheduledOpen }) : t('tasks.count', { done: doneTasks, total: tasks.length })}</span>
           </div>
           <div className="task-tools">
-            <div className="pills" role="group" aria-label="Filter tasks">
+            <div className="pills" role="group" aria-label={t('tasks.filterAria')}>
               {(['all', 'open', 'done'] as const).map(f => <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
-                {f === 'open' ? 'Open' : f === 'done' ? 'Done' : 'All'}
+                {f === 'open' ? t('tasks.filterOpen') : f === 'done' ? t('tasks.filterDone') : t('tasks.filterAll')}
               </button>)}
             </div>
-            <input type="search" className="search" aria-label="Search tasks" placeholder="Search tasks" value={query} onChange={e => setQuery(e.target.value)} />
+            <input type="search" className="search" aria-label={t('tasks.searchAria')} placeholder={t('tasks.searchPh')} value={query} onChange={e => setQuery(e.target.value)} />
           </div>
           {visibleTasks.length > 0 && <ul className="rows tasks">
-            {visibleTasks.map(t => <li key={t.id} className={t.done ? 'done' : ''}>
-              <button type="button" className="check square" aria-pressed={t.done}
-                aria-label={(t.done ? 'Mark as open: ' : 'Mark as done: ') + t.title} onClick={() => toggleTask(t.id)}>
+            {visibleTasks.map(task => <li key={task.id} className={task.done ? 'done' : ''}>
+              <button type="button" className="check square" aria-pressed={task.done}
+                aria-label={t(task.done ? 'tasks.markOpen' : 'tasks.markDone', { title: task.title })} onClick={() => toggleTask(task.id)}>
                 <IconCheck />
               </button>
               <div className="row-main">
-                <span className="row-title">{t.title}</span>
-                {(t.dueAt || t.durationMin) && <span className="row-meta task-meta">
-                  {t.dueAt && <span className={'due-chip' + (!t.done && isOverdue(t.dueAt, now) ? ' overdue' : '') + (t.done ? ' past' : '')}>
-                    {!t.done && isOverdue(t.dueAt, now) ? 'Overdue · ' : ''}{formatDue(t.dueAt, now)}
+                <span className="row-title">{task.title}</span>
+                {(task.dueAt || task.durationMin) && <span className="row-meta task-meta">
+                  {task.dueAt && <span className={'due-chip' + (!task.done && isOverdue(task.dueAt, now) ? ' overdue' : '') + (task.done ? ' past' : '')}>
+                    {!task.done && isOverdue(task.dueAt, now) ? t('tasks.overdue') + ' · ' : ''}{formatDue(task.dueAt, now, true, lang)}
                   </span>}
-                  {t.durationMin ? <span className="dur-chip">{t.durationMin} min</span> : null}
+                  {task.durationMin ? <span className="dur-chip">{t('dictafone.min', { n: task.durationMin })}</span> : null}
                 </span>}
               </div>
-              <span className={'tag tag-' + t.tag}>{t.tag}</span>
-              <button type="button" className="remove" aria-label={'Delete task: ' + t.title} onClick={() => removeTask(t.id)}>
+              <span className={'tag tag-' + task.tag}>{t(textKey('tag.' + task.tag))}</span>
+              <button type="button" className="remove" aria-label={t('tasks.delete', { title: task.title })} onClick={() => removeTask(task.id)}>
                 <span aria-hidden="true">×</span>
               </button>
             </li>)}
           </ul>}
-          {!visibleTasks.length && <p className="empty">{tasks.length
-            ? 'No tasks match this view. Try another filter or clear the search.'
-            : 'Nothing on the list. Add the first thing you want to get done.'}</p>}
+          {!visibleTasks.length && <p className="empty">{tasks.length ? t('tasks.emptyFiltered') : t('tasks.empty')}</p>}
           <form className="add task-add" onSubmit={addTask}>
-            <input aria-label="New task" placeholder="Add a task…" value={taskTitle} onChange={e => setTaskTitle(e.target.value)} />
-            <select aria-label="Task area" value={taskTag} onChange={e => setTaskTag(e.target.value as Tag)}>
-              {TAGS.map(t => <option key={t} value={t}>{t}</option>)}
+            <input aria-label={t('tasks.newAria')} placeholder={t('tasks.newPh')} value={taskTitle} onChange={e => setTaskTitle(e.target.value)} />
+            <select aria-label={t('tasks.tagAria')} value={taskTag} onChange={e => setTaskTag(e.target.value as Tag)}>
+              {TAGS.map(tag => <option key={tag} value={tag}>{t(textKey('tag.' + tag))}</option>)}
             </select>
-            <button type="submit" className="btn">Add task</button>
+            <button type="submit" className="btn">{t('tasks.add')}</button>
           </form>
         </section>
       </div>
@@ -686,94 +705,94 @@ export default function Dashboard({ user, onSignOut }: { user: SessionUser; onSi
 
         <section aria-labelledby="notes-title">
           <div className="sec-head">
-            <h2 id="notes-title">Notes</h2>
-            <span className="count">{notes.length} saved</span>
+            <h2 id="notes-title">{t('notes.title')}</h2>
+            <span className="count">{t(notes.length === 1 ? 'notes.countOne' : 'notes.count', { n: notes.length })}</span>
           </div>
           <form className="note-form" onSubmit={addNote}>
-            <textarea aria-label="New note" placeholder="A thought, a link, something to remember…" rows={3}
+            <textarea aria-label={t('notes.newAria')} placeholder={t('notes.newPh')} rows={3}
               value={noteText} onChange={e => setNoteText(e.target.value)} />
-            <button type="submit" className="btn">Save note</button>
+            <button type="submit" className="btn">{t('notes.save')}</button>
           </form>
           {sortedNotes.length > 0 && <div className="notes">
             {sortedNotes.map(n => <article key={n.id} className={'note' + (n.pinned ? ' pinned' : '')}>
-              {n.pinned && <span className="pin-flag">Pinned</span>}
+              {n.pinned && <span className="pin-flag">{t('notes.pinned')}</span>}
               <p>{n.text}</p>
               <div className="note-foot">
                 <time dateTime={new Date(n.at).toISOString()}>
-                  {new Date(n.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })},{' '}
-                  {new Date(n.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+                  {new Date(n.at).toLocaleDateString(locale, { day: 'numeric', month: 'short' })},{' '}
+                  {new Date(n.at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
                 </time>
                 <div className="note-actions">
-                  <button type="button" onClick={() => togglePin(n.id)}>{n.pinned ? 'Unpin' : 'Pin'}</button>
-                  <button type="button" className="danger" onClick={() => removeNote(n.id)}>Delete</button>
+                  <button type="button" onClick={() => togglePin(n.id)}>{n.pinned ? t('notes.unpin') : t('notes.pin')}</button>
+                  <button type="button" className="danger" onClick={() => removeNote(n.id)}>{t('notes.delete')}</button>
                 </div>
               </div>
             </article>)}
           </div>}
-          {!sortedNotes.length && <p className="empty">No notes yet. Ideas you save here stay in this browser.</p>}
+          {!sortedNotes.length && <p className="empty">{t('notes.empty')}</p>}
         </section>
 
         <section aria-labelledby="music-title">
           <div className="sec-head">
-            <h2 id="music-title">Music</h2>
-            <span className="count">{music.tracks.length ? music.tracks.length + (music.tracks.length === 1 ? ' track · ' : ' tracks · ') + formatBytes(totalMusicBytes) : 'Empty'}</span>
+            <h2 id="music-title">{t('music.title')}</h2>
+            <span className="count">{music.tracks.length ? t(music.tracks.length === 1 ? 'music.countOne' : 'music.countMany', { n: music.tracks.length, size: formatBytes(totalMusicBytes) }) : t('music.emptyCount')}</span>
           </div>
-          <p className="music-hint">Add your own audio files. They are saved on this device, so they play again offline.</p>
+          <p className="music-hint">{t('music.hint')}</p>
           <div className="music-add">
             <label className={'btn file-btn' + (!music.ready || music.adding ? ' busy' : '')}>
               <input type="file" className="visually-hidden" accept={AUDIO_ACCEPT} multiple
-                disabled={!music.ready || music.adding} onChange={chooseFiles} aria-label="Add music files" />
-              <IconMusic /> {music.adding ? 'Saving…' : 'Add music files'}
+                disabled={!music.ready || music.adding} onChange={chooseFiles} aria-label={t('music.addAria')} />
+              <IconMusic /> {music.adding ? t('music.adding') : t('music.addFiles')}
             </label>
-            <span className="music-formats">MP3, M4A, OGG, WAV, FLAC</span>
+            <span className="music-formats">{t('music.formats')}</span>
           </div>
           {music.error && <p className="form-msg error" role="alert">{music.error}
-            <button type="button" onClick={music.dismissError} aria-label="Dismiss message">×</button></p>}
+            <button type="button" onClick={music.dismissError} aria-label={t('music.dismiss')}>×</button></p>}
           {music.tracks.length > 0 && <ul className="rows tracklist">
-            {music.tracks.map(t => {
-              const current = t.id === music.currentId
-              return <li key={t.id} className={current ? 'current' : ''}>
-                <button type="button" className="track-play" aria-label={(current && music.playing ? 'Pause ' : 'Play ') + t.name}
-                  onClick={() => { if (current) music.toggle(); else music.playTrack(t.id) }}>
+            {music.tracks.map(track => {
+              const current = track.id === music.currentId
+              return <li key={track.id} className={current ? 'current' : ''}>
+                <button type="button" className="track-play" aria-label={t(current && music.playing ? 'music.pause' : 'music.play', { name: track.name })}
+                  onClick={() => { if (current) music.toggle(); else music.playTrack(track.id) }}>
                   {current && music.playing ? <IconPause /> : <IconPlay />}
                 </button>
                 <div className="row-main">
-                  <span className="row-title">{t.name}</span>
-                  <span className="row-meta">{formatBytes(t.size)}{current ? ' · ' + (music.playing ? 'Playing' : 'Paused') : ''}</span>
+                  <span className="row-title">{track.name}</span>
+                  <span className="row-meta">{formatBytes(track.size)}{current ? ' · ' + t(music.playing ? 'music.playing' : 'music.paused') : ''}</span>
                 </div>
-                <button type="button" className="remove" aria-label={'Remove track: ' + t.name} onClick={() => music.remove(t.id)}>
+                <button type="button" className="remove" aria-label={t('music.remove', { name: track.name })} onClick={() => music.remove(track.id)}>
                   <span aria-hidden="true">×</span>
                 </button>
               </li>
             })}
           </ul>}
-          {music.ready && !music.tracks.length && <p className="empty">No music yet. Add MP3, M4A, OGG, WAV or FLAC files and they will be waiting here next time, even without internet.</p>}
+          {music.ready && !music.tracks.length && <p className="empty">{t('music.empty')}</p>}
         </section>
       </div>
     </div>
 
     <footer className="page-foot">
-      <span>Your habits, tasks, notes, music and chats are saved in this browser for {user.name}. Only messages you send to Bill leave this device.</span>
-      <button type="button" onClick={clearAll}>Clear all data</button>
+      <span>{t('foot.note', { name: user.name })}</span>
+      <button type="button" onClick={clearAll}>{t('foot.clear')}</button>
     </footer>
 
-    {music.tracks.length > 0 && <section className="player" aria-label="Music player">
+    {music.tracks.length > 0 && <section className="player" aria-label={t('player.aria')}>
       <div className="player-now">
         <span className={'player-disc' + (music.playing ? ' spinning' : '')} aria-hidden="true"><IconMusic /></span>
         <div>
-          <strong>{music.current ? music.current.name : 'Choose a track to play'}</strong>
-          <span>{music.current ? (music.playing ? 'Playing' : 'Paused') : music.tracks.length + ' tracks saved offline'}</span>
+          <strong>{music.current ? music.current.name : t('player.choose')}</strong>
+          <span>{music.current ? t(music.playing ? 'music.playing' : 'music.paused') : t('player.tracksSaved', { n: music.tracks.length })}</span>
         </div>
       </div>
       <div className="player-controls">
-        <button type="button" onClick={music.prev} aria-label="Previous track" disabled={!music.tracks.length}><IconPrev /></button>
-        <button type="button" className="play-btn" onClick={music.toggle} aria-label={music.playing ? 'Pause' : 'Play'}><IconPlay /></button>
-        <button type="button" onClick={music.next} aria-label="Next track" disabled={!music.tracks.length}><IconNext /></button>
-        <button type="button" className="shuffle-btn" aria-pressed={music.shuffle} aria-label="Shuffle" onClick={() => music.setShuffle(v => !v)}><IconShuffle /></button>
+        <button type="button" onClick={music.prev} aria-label={t('player.prev')} disabled={!music.tracks.length}><IconPrev /></button>
+        <button type="button" className="play-btn" onClick={music.toggle} aria-label={music.playing ? t('player.pause') : t('player.play')}><IconPlay /></button>
+        <button type="button" onClick={music.next} aria-label={t('player.next')} disabled={!music.tracks.length}><IconNext /></button>
+        <button type="button" className="shuffle-btn" aria-pressed={music.shuffle} aria-label={t('player.shuffle')} onClick={() => music.setShuffle(v => !v)}><IconShuffle /></button>
       </div>
       <div className="player-seek">
         <time>{formatTime(music.elapsed)}</time>
-        <input type="range" aria-label="Seek in track" min={0} max={Math.max(1, music.duration)} step={0.5}
+        <input type="range" aria-label={t('player.seek')} min={0} max={Math.max(1, music.duration)} step={0.5}
           value={Math.min(music.elapsed, Math.max(1, music.duration))} disabled={!music.current}
           style={{ '--p': music.duration ? music.elapsed / music.duration * 100 : 0 } as React.CSSProperties}
           onChange={e => music.seek(Number(e.target.value))} />

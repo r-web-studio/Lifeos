@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react'
+import { useI18n } from './i18n-react'
+import type { TextKey } from './i18n'
 
-export function greetingFor(hour: number) {
-  if (hour < 5) return 'Good night'
-  if (hour < 12) return 'Good morning'
-  if (hour < 18) return 'Good afternoon'
-  return 'Good evening'
+export function greetingKey(hour: number): TextKey {
+  if (hour < 5) return 'greet.night'
+  if (hour < 12) return 'greet.morning'
+  if (hour < 18) return 'greet.afternoon'
+  return 'greet.evening'
 }
 
 /** The typed greeting shown right after signing up or signing in. */
 export default function Splash({ name, onDone }: { name: string; onDone: () => void }) {
+  const { t } = useI18n()
   const firstName = name.trim().split(/\s+/)[0] || name
-  const full = greetingFor(new Date().getHours()) + ', ' + firstName
+  const full = t(greetingKey(new Date().getHours())) + ', ' + firstName
   const reduced = typeof window !== 'undefined'
     && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -35,7 +38,7 @@ export default function Splash({ name, onDone }: { name: string; onDone: () => v
       <span aria-hidden="true">{full.slice(0, count)}</span>
       <i className={'caret' + (finished ? ' rest' : '')} aria-hidden="true" />
     </p>
-    <p className={'splash-sub' + (finished ? ' show' : '')}>Here is your day.</p>
-    <button type="button" className="splash-skip" onClick={onDone}>Skip</button>
+    <p className={'splash-sub' + (finished ? ' show' : '')}>{t('splash.sub')}</p>
+    <button type="button" className="splash-skip" onClick={onDone}>{t('splash.skip')}</button>
   </div>
 }
